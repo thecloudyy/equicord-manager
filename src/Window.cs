@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 namespace EquicordManager
 {
-    sealed class Window : Form
+    sealed partial class Window : Form
     {
         static readonly Color Canvas = Color.FromArgb(24, 25, 31), PanelColor = Color.FromArgb(36, 38, 47),
             Subtle = Color.FromArgb(54, 57, 70), Accent = Color.FromArgb(88, 101, 242),
@@ -126,6 +126,7 @@ namespace EquicordManager
             empty.BringToFront();
             ActionButton(plugins,"Open plugins folder",16,167,169,31,() => { Workspace.CheckRoot(prefs.eq_dir); Explore(PluginDir); });
             ActionButton(plugins,"New plugin",193,167,116,31,CreatePlugin);
+            ActionButton(plugins,"Bulk add",317,167,95,31,() => BulkAdd(null)).BackColor = Accent;
             open = ActionButton(plugins,"Open selected",420,167,146,31,() => Explore(Path.Combine(PluginDir, Selected)));
             remove = ActionButton(plugins,"Remove",574,167,114,31,Remove);
             remove.ForeColor = undo.ForeColor;
@@ -262,7 +263,12 @@ namespace EquicordManager
             return MessageBox.Show(this,text,Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
 
-        async void Run(Action<Job> action, string success)
+        void Run(Action<Job> action, string success)
+        {
+            Run(job => { action(job); return success; });
+        }
+
+        async void Run(Func<Job,string> action)
         {
             if (current != null) return;
             current = new CancellationTokenSource();
@@ -273,7 +279,7 @@ namespace EquicordManager
             try
             {
                 var job = new Job(prefs.eq_dir,current.Token,Log,Report);
-                await Task.Run(() => action(job));
+                string success = await Task.Run(() => action(job));
                 status.Text = success;
                 Log(success);
             }
@@ -328,9 +334,15 @@ namespace EquicordManager
                 {
                     if (dialog.ShowDialog(this) != DialogResult.OK) return;
                     string source = dialog.SelectedPath;
+                    if (!Workspace.Entry(source))
+                    {
+                        BulkAdd(source);
+                        return;
+                    }
                     Run(job => Workspace.Add(prefs.eq_dir,Path.GetFileName(source),source,Replace,current.Token),"Plugin added");
                 }
             });
+            menu.Items.Add("Bulk add from folder...", null, delegate { BulkAdd(null); });
             menu.Items.Add("From ZIP file...", null, delegate {
                 using (var dialog = new OpenFileDialog { Filter = "Plugin archive|*.zip" })
                 {

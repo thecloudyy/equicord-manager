@@ -33,7 +33,7 @@ namespace EquicordManager
         {
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.Timeout = request.ReadWriteTimeout = 30000;
-            request.UserAgent = "EquicordManager/2.0.1";
+            request.UserAgent = "EquicordManager/2.1.0";
             request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
             return request;
         }

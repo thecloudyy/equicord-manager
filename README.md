@@ -16,14 +16,14 @@ To upgrade, close the manager and replace the EXE. Your saved folder and channel
 
 ## What changed in v2
 
-| | v1.0.0 | v2.0.1 |
+| | v1.0.0 | v2.1.0 |
 | --- | ---: | ---: |
-| Manager download | 33,020,976 bytes | 68,096 bytes (66.5 KiB) |
+| Manager download | 33,020,976 bytes | 77,312 bytes (75.5 KiB) |
 | Runtime | Bundled Python and Tk | Shared .NET Framework |
 | Source updates | Copy plugins out and back | Move folders in place with rollback |
 | Dependency installs | Reinstall on source updates | Reuse dependencies when the lockfile matches |
 
-The **manager download is 99.79% smaller**. Equicord, its dependencies, Node.js, pnpm and Equilotl are separate downloads. Builds still need disk space and memory for those tools. The manager streams downloads to disk, limits retained log text and checks for updates once at startup. It has no background service.
+The **manager download is 99.77% smaller**. Equicord, its dependencies, Node.js, pnpm and Equilotl are separate downloads. Builds still need disk space and memory for those tools. The manager streams downloads to disk, limits retained log text and checks for updates once at startup. It has no background service.
 
 ## Manage Equicord
 
@@ -39,6 +39,15 @@ The **manager download is 99.79% smaller**. Equicord, its dependencies, Node.js,
 **Tools.** The manager looks for Node.js 22+ and pnpm. Missing tools go under `%LOCALAPPDATA%\EquicordManager\nodejs` without changing your system PATH. It checks the portable Node.js archive against the upstream SHA-256 list and Equilotl against the GitHub release digest.
 
 ## User plugins
+
+### Import a collection
+
+1. Click **Bulk add** in the User plugins panel. Paste a parent folder path and click **Scan**, or choose **Browse**.
+2. Review the immediate subfolders containing `index.ts` or `index.tsx`. New plugins are checked automatically. **New only** restores that selection. **Select all** also checks already installed folders.
+3. Click **Import selected**. Replacing existing folders requires one confirmation. The manager copies each plugin into its own folder, keeps the originals, and reports any skipped plugins in the log.
+4. When ready, use **Build & Apply to Discord** to load the changes. Importing alone leaves Discord running.
+
+### Import a single plugin
 
 Choose **Add plugin** to import a folder, ZIP or GitHub URL. A URL can specify a branch, for example `https://github.com/owner/repository/tree/branch`. Use **New plugin** for a starter `index.ts`. Filter the list, open a selected folder or remove a plugin after confirmation.
 

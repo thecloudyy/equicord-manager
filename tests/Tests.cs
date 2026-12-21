@@ -177,6 +177,47 @@ namespace EquicordManager
                   "clone keeps its own revision");
         }
 
+        static void BulkPlugins(string tmp)
+        {
+            string root = Path.Combine(tmp,"Bulk destination");
+            string source = Path.Combine(tmp,"My plugins");
+            string dest = Workspace.Plugins(root);
+            Write(source,@"alpha\index.tsx","alpha");
+            Write(source,@"alpha\assets\style.css","css");
+            Write(source,@"alpha\node_modules\ignored");
+            Write(source,@"beta\index.ts","updated");
+            Write(source,@"gamma\index.tsx");
+            Write(source,@"unrelated\notes.txt");
+            Write(source,@"node_modules\index.ts");
+            Write(source,@"alpha\assets\index.ts");
+            Write(dest,@"beta\index.ts","original");
+            var choices = PluginBatch.Scan(root,source);
+            Check(choices.Length == 3, "only direct plugin folders");
+            Check(choices[1].Name == "beta" && choices[1].Existing, "existing folder identified");
+            Check(choices.Count(c => !c.Existing) == 2, "new plugins selected");
+            Reject<IOException>(() => PluginBatch.Scan(root,dest),"source is destination");
+            var job = new Job(root,CancellationToken.None,delegate {},delegate {});
+            string summary = job.ImportBatch(choices.Where(c => !c.Existing).ToArray());
+            Check(summary == "2 added, 0 replaced, 0 skipped", "bulk result counts");
+            Check(File.ReadAllText(Path.Combine(dest,@"alpha\assets\style.css")) == "css", "nested assets");
+            Check(!Directory.Exists(Path.Combine(dest,@"alpha\node_modules")), "dependency folders excluded");
+            Check(File.ReadAllText(Path.Combine(dest,@"beta\index.ts")) == "original", "default preserves existing");
+            Check(!Directory.Exists(Path.Combine(dest,"My plugins")), "collection is never copied as a plugin");
+            Check(File.ReadAllText(Path.Combine(source,@"alpha\index.tsx")) == "alpha", "source intact");
+            Check(job.ImportBatch(new[]{choices[1]}) == "0 added, 1 replaced, 0 skipped", "explicit replacement");
+            Check(File.ReadAllText(Path.Combine(dest,@"beta\index.ts")) == "updated", "replacement contents");
+            Write(dest,@"alpha\index.tsx","local edits");
+            Check(job.ImportBatch(new[]{choices[0]}).Contains("1 skipped"), "late collision skipped");
+            Check(File.ReadAllText(Path.Combine(dest,@"alpha\index.tsx")) == "local edits","late collision preserved");
+            Write(source,@"delta\index.ts");
+            Write(source,@"epsilon\index.ts");
+            var missing = PluginBatch.Scan(root,source).Where(c => !c.Existing).ToArray();
+            File.Delete(Path.Combine(source,@"delta\index.ts"));
+            Check(job.ImportBatch(missing).StartsWith("1 added, 0 replaced, 1 skipped"),"continue on missing source");
+            var cancelled = new Job(root,new CancellationToken(true),delegate {},delegate {});
+            Reject<OperationCanceledException>(() => cancelled.ImportBatch(choices),"cancel collection");
+        }
+
         static void Interface(string root)
         {
             Application.EnableVisualStyles();
@@ -195,6 +236,39 @@ namespace EquicordManager
                 Check(list.Items.Count == 1 && list.Items[0].Text == "Sample","filter");
                 filter.Text = "";
                 Check(controls.OfType<ComboBox>().Single().Items.Count == 4, "channel choices");
+                Check(controls.OfType<Button>().Any(b => b.Text == "Bulk add"), "bulk action");
+                string collection = Path.Combine(Path.GetDirectoryName(root),"Preview");
+                foreach (string name in new[] {"Sample","wrapped","AccentColors","BetterSearch","CompactView","CustomIcons","MediaTools","ThemePicker"})
+                    Write(collection,Path.Combine(name,"index.tsx"));
+                using (var dialog = window.CreateBulkDialog(collection))
+                {
+                    dialog.StartPosition = FormStartPosition.Manual;
+                    dialog.Location = new Point(-20000,-20000);
+                    dialog.Show();
+                    Application.DoEvents();
+                    var rows = dialog.Controls.OfType<ListView>().Single();
+                    var buttons = dialog.Controls.OfType<Button>();
+                    Check(rows.Items.Count == 8 && rows.CheckedItems.Count == 6,"preview selects only new folders");
+                    using (var bitmap = new Bitmap(dialog.Width,dialog.Height))
+                    {
+                        dialog.DrawToBitmap(bitmap,new Rectangle(Point.Empty,bitmap.Size));
+                        bitmap.Save(@"build\bulk.png");
+                    }
+                    buttons.Single(b => b.Text == "Select all").PerformClick();
+                    Check(rows.CheckedItems.Count == 8, "bulk select all");
+                    buttons.Single(b => b.Text == "None").PerformClick();
+                    Check(rows.CheckedItems.Count == 0 && !buttons.Single(b => b.Text == "Import selected").Enabled,"cannot import empty selection");
+                    buttons.Single(b => b.Text == "New only").PerformClick();
+                    Check(rows.CheckedItems.Count == 6, "reselect new plugins");
+                    var input = dialog.Controls.OfType<TextBox>().Single();
+                    input.Text = collection + "missing";
+                    Check(rows.Items.Count == 0,"changed path clears preview");
+                    input.Text = collection;
+                    buttons.Single(b => b.Text == "Scan").PerformClick();
+                    rows.CheckedItems[0].Checked = false;
+                    buttons.Single(b => b.Text == "Import selected").PerformClick();
+                    Check(((PluginChoice[])dialog.Tag).Length == 5,"confirm selected subset");
+                }
                 using (var bitmap = new Bitmap(window.Width,window.Height))
                 {
                     window.DrawToBitmap(bitmap,new Rectangle(Point.Empty,bitmap.Size));
@@ -215,6 +289,7 @@ namespace EquicordManager
                     Updates(root,temp.Folder);
                     Tools(root,temp.Folder);
                     ArchiveBuilds(temp.Folder);
+                    BulkPlugins(temp.Folder);
                     Interface(root);
                 }
                 Console.WriteLine("Passed {0} checks.",count);
