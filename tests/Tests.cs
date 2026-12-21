@@ -150,6 +150,33 @@ namespace EquicordManager
             }
         }
 
+        static void ArchiveBuilds(string tmp)
+        {
+            string root = Path.Combine(tmp, "no git", "Equicord");
+            var job = new Job(root, CancellationToken.None, delegate {}, delegate {});
+            Source(root, "1.15.22.5");
+            var archive = job.BuildCommand("pnpm.exe");
+            Check(archive.EnvironmentVariables["EQUICORD_REMOTE"] == "Equicord/Equicord", "ZIP remote without Git");
+            Check(archive.EnvironmentVariables["EQUICORD_HASH"] == "release", "ZIP without revision file");
+            Check(archive.Arguments == "run build --disable-updater", "ZIP uses manager for updates");
+            Write(root, ".equicord_hash", "4e5130f111");
+            string shim = Write(tmp, "pnpm.cmd", "@echo off\r\n" +
+                "if not \"%EQUICORD_REMOTE%\"==\"Equicord/Equicord\" exit /b 1\r\n" +
+                "if not \"%EQUICORD_HASH%\"==\"4e5130f111\" exit /b 2\r\n" +
+                "if not \"%*\"==\"run build --disable-updater\" exit /b 3\r\nexit /b 0\r\n");
+            Check(job.Run(job.BuildCommand(shim), "ZIP metadata"), "metadata reaches pnpm child");
+            string git = Write(root, ".git", "gitdir: ../worktrees/example");
+            Check(job.BuildCommand("pnpm.exe").Arguments == "run build", "worktree uses Git updater");
+            File.Delete(git);
+            Directory.CreateDirectory(git);
+            var clone = job.BuildCommand("pnpm.exe");
+            Check(clone.Arguments == "run build", "clone uses Git updater");
+            Check(clone.EnvironmentVariables["EQUICORD_REMOTE"] == Environment.GetEnvironmentVariable("EQUICORD_REMOTE"),
+                  "clone keeps its configured remote");
+            Check(clone.EnvironmentVariables["EQUICORD_HASH"] == Environment.GetEnvironmentVariable("EQUICORD_HASH"),
+                  "clone keeps its own revision");
+        }
+
         static void Interface(string root)
         {
             Application.EnableVisualStyles();
@@ -187,6 +214,7 @@ namespace EquicordManager
                     Plugins(root,temp.Folder);
                     Updates(root,temp.Folder);
                     Tools(root,temp.Folder);
+                    ArchiveBuilds(temp.Folder);
                     Interface(root);
                 }
                 Console.WriteLine("Passed {0} checks.",count);

@@ -10,11 +10,13 @@ A Windows app for building [Equicord](https://github.com/Equicord/Equicord), app
 2. Choose your Discord channel. **auto** looks for Stable, PTB, then Canary. You can also select a channel explicitly.
 3. Check the Equicord folder and select **Build & Apply to Discord**. The manager downloads missing source and tools, installs dependencies, and builds Equicord. It then closes the selected Discord client, runs the official [Equilotl installer](https://github.com/Equicord/Equilotl), and starts Discord again.
 
-If you already use v1, replace the manager EXE. Your saved folder and channel are read from `%APPDATA%\EquicordManager\config.json`. The manager also checks existing Equicord folders under ProgramData, LocalAppData and Desktop. New setups default to `%LOCALAPPDATA%\Equicord`.
+To upgrade, close the manager and replace the EXE. Your saved folder and channel are read from `%APPDATA%\EquicordManager\config.json`. The manager also checks existing Equicord folders under ProgramData, LocalAppData and Desktop. New setups default to `%LOCALAPPDATA%\Equicord`.
+
+**Fix in v2.0.1** — If a previous build failed at `git remote get-url origin`, retry with the new manager. You can reuse the downloaded files and plugins. The manager supplies the repository and revision for ZIP downloads. Use **Update from GitHub** in the manager for these installations, since Equicord's built-in Git updater needs a Git checkout. Existing Git checkouts and worktrees retain their own update behavior.
 
 ## What changed in v2
 
-| | v1.0.0 | v2.0.0 |
+| | v1.0.0 | v2.0.1 |
 | --- | ---: | ---: |
 | Manager download | 33,020,976 bytes | 68,096 bytes (66.5 KiB) |
 | Runtime | Bundled Python and Tk | Shared .NET Framework |

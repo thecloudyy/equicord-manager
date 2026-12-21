@@ -33,7 +33,7 @@ namespace EquicordManager
         {
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.Timeout = request.ReadWriteTimeout = 30000;
-            request.UserAgent = "EquicordManager/2.0";
+            request.UserAgent = "EquicordManager/2.0.1";
             request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
             return request;
         }
@@ -110,6 +110,23 @@ namespace EquicordManager
             return Regex.IsMatch(value, "^[0-9a-f]{7,40}$") ? value : "release";
         }
 
+        bool IsArchive
+        {
+            get
+            {
+                // A linked Git worktree has a .git file instead of a directory.
+                string git = Path.Combine(root, ".git");
+                return !Directory.Exists(git) && !File.Exists(git);
+            }
+        }
+
+        internal ProcessStartInfo BuildCommand(string pnpm)
+        {
+            // The built-in Git updater cannot pull into an archive. The manager
+            // handles source updates for these installs, including user plugins.
+            return Command(pnpm, IsArchive ? "run build --disable-updater" : "run build", root);
+        }
+
         internal ProcessStartInfo Command(string file, string args, string dir, bool apply = false)
         {
             var start = new ProcessStartInfo(file, args) {
@@ -132,7 +149,13 @@ namespace EquicordManager
                 env["npm_config_verify_deps_before_run"] = "install";
                 env["pnpm_config_verify_deps_before_run"] = "install";
             }
-            if (!Directory.Exists(Path.Combine(root, ".git"))) env["EQUICORD_HASH"] = Revision(root);
+            if (IsArchive)
+            {
+                // The two independent esbuild plugins otherwise query Git, which
+                // can fail or silently pick up an unrelated parent repository.
+                env["EQUICORD_HASH"] = Revision(root);
+                env["EQUICORD_REMOTE"] = "Equicord/Equicord";
+            }
             if (apply)
             {
                 env["EQUICORD_USER_DATA_DIR"] = root;
@@ -310,10 +333,10 @@ namespace EquicordManager
             }
             else log("Dependencies already installed for this lockfile.");
             if (!build) return;
-            if (!Run(Command(pnpm, "run build", root), "Building Equicord"))
+            if (!Run(BuildCommand(pnpm), "Building Equicord"))
             {
                 File.Delete(stamp);
-                throw new IOException("Build failed. Check the log and retry to resync dependencies.");
+                throw new IOException("Build failed. Check the first error in the activity log.");
             }
         }
     }
