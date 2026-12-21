@@ -1,32 +1,55 @@
 # Equicord Manager
 
-A simple, user-friendly Windows desktop app to download, build, apply, uninject, and manage [Equicord](https://github.com/Equicord/Equicord) and its user plugins — with zero manual terminal setup.
+[**Download EquicordManager.exe**](https://github.com/thecloudyy/equicord-manager/releases/latest/download/EquicordManager.exe) · [Release notes and SHA-256](https://github.com/thecloudyy/equicord-manager/releases/latest)
 
-## Download
+A Windows app for building [Equicord](https://github.com/Equicord/Equicord), applying or removing it from Discord, and managing user plugins.
 
-Download the standalone Windows executable from the latest GitHub Release:
+## Quick start
 
-**[Download EquicordManager.exe (Latest Release)](https://github.com/thecloudyy/equicord-manager/releases/latest/download/EquicordManager.exe)**
+1. On Windows 10 or 11 with **.NET Framework 4.8 or newer**, open `EquicordManager.exe` as a regular user.
+2. Choose your Discord channel. **auto** looks for Stable, PTB, then Canary. You can also select a channel explicitly.
+3. Check the Equicord folder and select **Build & Apply to Discord**. The manager downloads missing source and tools, installs dependencies, and builds Equicord. It then closes the selected Discord client, runs the official [Equilotl installer](https://github.com/Equicord/Equilotl), and starts Discord again.
 
-Or browse all releases on the [Releases page](https://github.com/thecloudyy/equicord-manager/releases).
+If you already use v1, replace the manager EXE. Your saved folder and channel are read from `%APPDATA%\EquicordManager\config.json`. The manager also checks existing Equicord folders under ProgramData, LocalAppData and Desktop. New setups default to `%LOCALAPPDATA%\Equicord`.
 
-## Features
+## What changed in v2
 
-- **One-Click Build & Apply**: Automatically closes Discord, downloads Equicord if not already present, builds it, patches Discord (`auto`, `stable`, `ptb`, or `canary`), and starts Discord back up.
-- **Zero-Setup Prerequisites**: Automatically downloads portable Node.js LTS and installs `pnpm` locally (no admin prompt required) if they aren't installed on your PC.
-- **User Plugin Manager**: Add plugins from a local folder, a `.zip` archive, or a GitHub repository URL, create a starter plugin, filter/search, open folders, or remove plugins in one click.
-- **Uninject & Restart Discord**: Easily unpatch Equicord or restart Discord directly from the UI.
-- **Automatic Update Check**: Checks GitHub on startup and lets you update Equicord cleanly while preserving your `src/userplugins`.
+| | v1.0.0 | v2.0.0 |
+| --- | ---: | ---: |
+| Manager download | 33,020,976 bytes | 68,096 bytes (66.5 KiB) |
+| Runtime | Bundled Python and Tk | Shared .NET Framework |
+| Source updates | Copy plugins out and back | Move folders in place with rollback |
+| Dependency installs | Reinstall on source updates | Reuse dependencies when the lockfile matches |
 
-## Run or Build from Source
+The **manager download is 99.79% smaller**. Equicord, its dependencies, Node.js, pnpm and Equilotl are separate downloads. Builds still need disk space and memory for those tools. The manager streams downloads to disk, limits retained log text and checks for updates once at startup. It has no background service.
 
-```bash
-pip install -r requirements.txt
-python equicord_manager.py
+## Manage Equicord
+
+| Action | What it does |
+| --- | --- |
+| Download Equicord / Update from GitHub | Gets the latest source from Equicord’s main branch and prepares dependencies. Preserves `src\userplugins`. Back up other local source edits before updating. |
+| Build only | Builds the selected source without closing Discord or applying changes. |
+| Build & Apply to Discord | Builds local source, downloading it first if missing, then applies it to the selected channel. Use Update from GitHub first to refresh existing source. |
+| Uninject | Asks for confirmation, removes the modification and restarts Discord. Your source and user plugins stay in place. |
+| Restart Discord | Restarts the chosen channel without rebuilding. |
+| Cancel | Stops the current download or build process. Finish any file replacement already in progress before retrying. |
+
+**Tools.** The manager looks for Node.js 22+ and pnpm. Missing tools go under `%LOCALAPPDATA%\EquicordManager\nodejs` without changing your system PATH. It checks the portable Node.js archive against the upstream SHA-256 list and Equilotl against the GitHub release digest.
+
+## User plugins
+
+Choose **Add plugin** to import a folder, ZIP or GitHub URL. A URL can specify a branch, for example `https://github.com/owner/repository/tree/branch`. Use **New plugin** for a starter `index.ts`. Filter the list, open a selected folder or remove a plugin after confirmation.
+
+Only add plugins you trust. They run inside Discord after you build and apply. The list checks for an `index.ts` or `index.tsx` entry point. Rebuild after changing your plugins.
+
+## Build and test
+
+From the repository root in PowerShell 7 on Windows with .NET Framework 4.8 installed, run
+
+```powershell
+.\build.ps1 -Test
 ```
 
-To build `dist/EquicordManager.exe` yourself, run:
+The script uses the .NET Framework compiler and creates `dist\EquicordManager.exe`. You can also use `build_exe.bat`. No Python, package restore, Node.js or pnpm is needed to compile the manager itself.
 
-```bat
-build_exe.bat
-```
+Tests run in temporary directories. They cover the v1 settings format, plugin management, archive paths, update rollback, dependency preservation, channel selection, cancellation and the Windows interface. They leave Discord alone. GitHub Actions runs the checks and enforces a 100 KiB EXE size limit.

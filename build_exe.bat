@@ -1,6 +1,10 @@
 @echo off
+setlocal
 cd /d "%~dp0"
-pyinstaller --noconfirm --onefile --windowed --name "EquicordManager" --icon "equicord_icon.ico" --add-data "equicord_icon.ico;." --collect-all customtkinter equicord_manager.py
-echo.
-echo Build finished! Check dist\EquicordManager.exe
-pause
+where pwsh.exe >nul 2>&1
+if errorlevel 1 (
+    powershell.exe -NoProfile -File ".\build.ps1" %*
+) else (
+    pwsh.exe -NoProfile -File ".\build.ps1" %*
+)
+exit /b %errorlevel%

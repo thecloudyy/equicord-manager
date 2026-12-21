@@ -1,7 +1,7 @@
-__pycache__/
-*.py[cod]
-build/
-dist/
+/build/
+/dist/
+.vs/
+*.user
 *.log
 .vscode/
 .idea/
