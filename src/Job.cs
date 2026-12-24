@@ -33,7 +33,7 @@ namespace EquicordManager
         {
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.Timeout = request.ReadWriteTimeout = 30000;
-            request.UserAgent = "EquicordManager/2.1.1";
+            request.UserAgent = "EquicordManager/2.1.2";
             request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
             return request;
         }
@@ -148,6 +148,9 @@ namespace EquicordManager
             {
                 env["npm_config_verify_deps_before_run"] = "install";
                 env["pnpm_config_verify_deps_before_run"] = "install";
+                env["npm_config_package_manager_strict"] = "false";
+                env["pnpm_config_package_manager_strict"] = "false";
+                env["pnpm_config_pm_on_fail"] = "ignore";
             }
             if (IsArchive)
             {

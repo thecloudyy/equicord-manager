@@ -170,6 +170,8 @@ namespace EquicordManager
             var archive = job.BuildCommand("pnpm.exe");
             Check(archive.EnvironmentVariables["EQUICORD_REMOTE"] == "Equicord/Equicord", "ZIP remote without Git");
             Check(archive.EnvironmentVariables["EQUICORD_HASH"] == "release", "ZIP without revision file");
+            Check(archive.EnvironmentVariables["pnpm_config_pm_on_fail"] == "ignore", "suppresses pnpm version mismatch warning");
+            Check(archive.EnvironmentVariables["pnpm_config_package_manager_strict"] == "false", "disables strict pnpm packageManager check");
             Check(archive.Arguments == "run build --disable-updater", "ZIP uses manager for updates");
             Write(root, ".equicord_hash", "4e5130f111");
             string shim = Write(tmp, "pnpm.cmd", "@echo off\r\n" +

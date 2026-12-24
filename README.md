@@ -16,9 +16,9 @@ To upgrade, close the manager and replace the EXE. Your saved folder and channel
 
 ## What changed in v2
 
-| | v1.0.0 | v2.1.1 |
+| | v1.0.0 | v2.1.2 |
 | --- | ---: | ---: |
-| Manager download | 33,020,976 bytes | 84,992 bytes (83.0 KiB) |
+| Manager download | 33,020,976 bytes | 85,504 bytes (83.5 KiB) |
 | Runtime | Bundled Python and Tk | Shared .NET Framework |
 | Source updates | Copy plugins out and back | Update in place with rollback |
 | Dependency installs | Reinstall on source updates | Reuse dependencies when the lockfile matches |
