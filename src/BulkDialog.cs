@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -32,7 +33,7 @@ namespace EquicordManager
             dialog.AutoScaleDimensions = new SizeF(96,96);
             dialog.AutoScaleMode = AutoScaleMode.Dpi;
             Caption(dialog,"Choose a plugin collection",17,11,558,33,13,Color.White,true);
-            Caption(dialog,"Paste a folder path or browse. Each plugin needs its own folder with index.ts or index.tsx.",
+            Caption(dialog,"Paste a folder path or browse. Finds plugin folders and shared helper folders.",
                     18,44,562,25,9,Soft);
             var input = Place(dialog,new TextBox { BackColor = PanelColor, ForeColor = Color.White,
                 BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI",10) },20,81,372,27);
@@ -60,13 +61,32 @@ namespace EquicordManager
             };
             Func<PluginChoice[]> selected = () => preview.CheckedItems.Cast<ListViewItem>()
                 .Select(row => (PluginChoice)row.Tag).ToArray();
+            Action<PluginChoice> checkRequired = item => {
+                var byName = new Dictionary<string, ListViewItem>(StringComparer.OrdinalIgnoreCase);
+                foreach (ListViewItem row in preview.Items) byName[((PluginChoice)row.Tag).Name] = row;
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var pending = new Queue<PluginChoice>();
+                pending.Enqueue(item);
+                while (pending.Count > 0)
+                {
+                    foreach (string req in pending.Dequeue().Requires)
+                    {
+                        ListViewItem target;
+                        if (seen.Add(req) && byName.TryGetValue(req, out target))
+                        {
+                            target.Checked = true;
+                            pending.Enqueue((PluginChoice)target.Tag);
+                        }
+                    }
+                }
+            };
             var import = ActionButton(dialog,"Import selected",421,425,157,38,() => {
                 var choices = selected();
                 int existing = choices.Count(p => p.Existing);
                 if (choices.Length == 0) return;
                 if (existing > 0 && MessageBox.Show(dialog,
-                    "Replace " + existing + " existing plugin folder(s)? Local edits in those folders will be lost.",
-                    "Replace plugins",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                    "Uninstall and freshly add " + existing + " existing item(s)? Local edits in those folders will be lost.",
+                    "Reinstall plugins",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                 dialog.Tag = choices;
                 dialog.DialogResult = DialogResult.OK;
             });
@@ -79,11 +99,20 @@ namespace EquicordManager
                 int existing = choices.Count(p => p.Existing);
                 count.Text = choices.Length + " of " + total + " selected";
                 import.Enabled = choices.Length > 0;
-                hint.Text = existing > 0 ? existing + " existing plugin folder(s) will be replaced. Review before importing."
+                hint.Text = existing > 0 ? existing + " existing item(s) will be uninstalled and freshly added. Review before importing."
                     : "Only import plugins you trust. Existing folders are skipped unless selected.";
                 hint.ForeColor = existing > 0 ? Amber : Soft;
             };
-            preview.ItemChecked += delegate { updateSelection(); };
+            preview.ItemChecked += (sender, e) => {
+                if (changing) return;
+                if (e.Item.Checked)
+                {
+                    changing = true;
+                    try { checkRequired((PluginChoice)e.Item.Tag); }
+                    finally { changing = false; }
+                }
+                updateSelection();
+            };
             ActionButton(dialog,"New only",290,121,100,30,() => { select(2); updateSelection(); });
             ActionButton(dialog,"Select all",398,121,96,30,() => { select(1); updateSelection(); });
             ActionButton(dialog,"None",502,121,76,30,() => { select(0); updateSelection(); });
@@ -113,7 +142,10 @@ namespace EquicordManager
                     {
                         foreach (var choice in choices)
                         {
-                            var row = new ListViewItem(new[] {choice.Name,choice.Existing ? "Already installed" : "New plugin"}) {
+                            string state = choice.Shared
+                                ? (choice.Existing ? "Shared (installed)" : "Shared (new)")
+                                : (choice.Existing ? "Already installed" : "New plugin");
+                            var row = new ListViewItem(new[] {choice.Name, state}) {
                                 Tag = choice, UseItemStyleForSubItems = false, Checked = !choice.Existing
                             };
                             row.SubItems[1].ForeColor = choice.Existing ? Amber : Green;

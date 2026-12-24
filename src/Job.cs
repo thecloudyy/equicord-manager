@@ -33,7 +33,7 @@ namespace EquicordManager
         {
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.Timeout = request.ReadWriteTimeout = 30000;
-            request.UserAgent = "EquicordManager/2.1.0";
+            request.UserAgent = "EquicordManager/2.1.1";
             request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
             return request;
         }
@@ -213,7 +213,27 @@ namespace EquicordManager
                 var source = Workspace.Extract(file, unpacked, cancel);
                 if (!github && source != unpacked && !Regex.IsMatch(source, @"-(main|master|[0-9a-f]{7,40})$"))
                     name = Path.GetFileName(source);
-                Workspace.Add(root, name, source, replace, cancel);
+                if (!Workspace.Entry(source))
+                {
+                    var batch = PluginBatch.Scan(root, source);
+                    if (batch.Length > 0)
+                    {
+                        foreach (var choice in batch)
+                        {
+                            cancel.ThrowIfCancellationRequested();
+                            if (choice.Existing && (replace == null || !replace(choice.Name)))
+                            {
+                                log("Skipped " + choice.Name);
+                                continue;
+                            }
+                            Workspace.Add(root, choice.Name, choice.Path, n => true, cancel, n => log("Uninstalled " + n));
+                            log("Added " + choice.Name);
+                        }
+                        log("Build and apply to load the plugins.");
+                        return;
+                    }
+                }
+                Workspace.Add(root, name, source, replace, cancel, n => log("Uninstalled " + n));
                 log("Added " + name + ". Build and apply to load the plugin.");
             }
         }
@@ -287,7 +307,7 @@ namespace EquicordManager
                     if (Directory.Exists(previous)) Directory.Move(previous, target);
                     throw;
                 }
-                if (Directory.Exists(previous)) Directory.Delete(previous, true);
+                if (Directory.Exists(previous)) Workspace.DeleteDirectory(previous);
             }
         }
 
@@ -335,7 +355,7 @@ namespace EquicordManager
             if (!build) return;
             if (!Run(BuildCommand(pnpm), "Building Equicord"))
             {
-                File.Delete(stamp);
+                if (File.Exists(stamp)) File.Delete(stamp);
                 throw new IOException("Build failed. Check the first error in the activity log.");
             }
         }

@@ -222,10 +222,11 @@ namespace EquicordManager
                 {
                     if (name.IndexOf(filter.Text, StringComparison.OrdinalIgnoreCase) < 0) continue;
                     bool ok = Workspace.Entry(Path.Combine(PluginDir,name));
-                    var item = new ListViewItem(new[] { name, ok ? "Entry found" : "Missing index.ts / .tsx" });
+                    bool shared = !ok && name.StartsWith("_");
+                    var item = new ListViewItem(new[] { name, ok ? "Entry found" : shared ? "Shared library" : "Missing index.ts / .tsx" });
                     item.ToolTipText = name;
                     item.UseItemStyleForSubItems = false;
-                    item.SubItems[1].ForeColor = ok ? Green : Amber;
+                    item.SubItems[1].ForeColor = ok ? Green : shared ? Soft : Amber;
                     list.Items.Add(item);
                 }
                 empty.Text = names.Length == 0 ? "Add a trusted plugin from a folder, ZIP file or GitHub." : "No matching plugins.";
@@ -324,7 +325,7 @@ namespace EquicordManager
             }
         }
 
-        bool Replace(string name) { return Confirm("Replace the existing plugin '" + name + "'?"); }
+        bool Replace(string name) { return Confirm("'" + name + "' is already installed. Uninstall it and add the new one?"); }
 
         void AddMenu()
         {
@@ -339,7 +340,7 @@ namespace EquicordManager
                         BulkAdd(source);
                         return;
                     }
-                    Run(job => Workspace.Add(prefs.eq_dir,Path.GetFileName(source),source,Replace,current.Token),"Plugin added");
+                    Run(job => job.ImportFolder(source, Replace),"Plugin added");
                 }
             });
             menu.Items.Add("Bulk add from folder...", null, delegate { BulkAdd(null); });

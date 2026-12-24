@@ -52,9 +52,7 @@ namespace EquicordManager
         }
         public void Dispose()
         {
-            try { Directory.Delete(Folder, true); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            Workspace.TryDeleteDirectory(Folder);
         }
     }
 
@@ -181,7 +179,67 @@ namespace EquicordManager
             }
         }
 
-        internal static void Add(string root, string name, string source, Func<string, bool> replace, CancellationToken cancel)
+        internal static void DeleteDirectory(string path)
+        {
+            if (!Directory.Exists(path)) return;
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    ClearReadOnly(path);
+                    Directory.Delete(path, true);
+                    return;
+                }
+                catch (DirectoryNotFoundException) { return; }
+                catch (Exception ex)
+                {
+                    if (!(ex is IOException || ex is UnauthorizedAccessException) || attempt >= 5) throw;
+                    Thread.Sleep(60 * attempt);
+                }
+            }
+        }
+
+        internal static void TryDeleteDirectory(string path)
+        {
+            try { DeleteDirectory(path); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        static void ClearReadOnly(string dir)
+        {
+            var attrs = File.GetAttributes(dir);
+            if ((attrs & FileAttributes.ReparsePoint) != 0) return;
+            if ((attrs & FileAttributes.ReadOnly) != 0) File.SetAttributes(dir, attrs & ~FileAttributes.ReadOnly);
+            foreach (var file in Directory.EnumerateFiles(dir))
+            {
+                var fileAttrs = File.GetAttributes(file);
+                if ((fileAttrs & FileAttributes.ReparsePoint) == 0 && (fileAttrs & FileAttributes.ReadOnly) != 0)
+                    File.SetAttributes(file, fileAttrs & ~FileAttributes.ReadOnly);
+            }
+            foreach (var sub in Directory.EnumerateDirectories(dir)) ClearReadOnly(sub);
+        }
+
+        internal static void MoveEntry(string from, string to)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    if (Directory.Exists(from)) Directory.Move(from, to);
+                    else File.Move(from, to);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    if (!(ex is IOException || ex is UnauthorizedAccessException) || attempt >= 5 ||
+                        Directory.Exists(to) || File.Exists(to)) throw;
+                    Thread.Sleep(60 * attempt);
+                }
+            }
+        }
+
+        internal static void Add(string root, string name, string source, Func<string, bool> replace, CancellationToken cancel, Action<string> uninstalled = null)
         {
             CheckRoot(root);
             string target = Path.Combine(Plugins(root), ValidName(name));
@@ -195,7 +253,7 @@ namespace EquicordManager
             {
                 RejectLink(target);
                 if (source == null) throw new IOException("This plugin already exists.");
-                if (!replace(name)) throw new OperationCanceledException();
+                if (replace == null || !replace(name)) throw new OperationCanceledException();
             }
             Directory.CreateDirectory(Plugins(root));
             using (var scratch = new Scratch(root))
@@ -211,15 +269,19 @@ namespace EquicordManager
                 }
                 else CopyPlugin(source, stage, cancel);
                 cancel.ThrowIfCancellationRequested();
-                string old = target + ".old-" + Guid.NewGuid().ToString("N");
-                if (Directory.Exists(target)) Directory.Move(target, old);
-                try { Directory.Move(stage, target); }
-                catch
+                if (Directory.Exists(target))
                 {
-                    if (Directory.Exists(old)) Directory.Move(old, target);
-                    throw;
+                    RejectLink(target);
+                    string removed = Path.Combine(scratch.Folder, "removed");
+                    try { MoveEntry(target, removed); }
+                    catch (UnauthorizedAccessException)
+                    {
+                        throw new IOException("Cannot uninstall '" + name + "' because a file or folder inside it is open in another app.");
+                    }
+                    DeleteDirectory(removed);
+                    if (uninstalled != null) uninstalled(name);
                 }
-                if (Directory.Exists(old)) Directory.Delete(old, true);
+                MoveEntry(stage, target);
             }
         }
 
@@ -228,16 +290,55 @@ namespace EquicordManager
             CheckRoot(root);
             string target = Path.Combine(Plugins(root), ValidName(name));
             RejectLink(target);
-            Directory.Delete(target, true);
+            DeleteDirectory(target);
         }
 
-        static void Move(string from, string to)
+        static void SwapDirectory(string srcDir, string liveDir, string bakDir, Stack<Action> undo,
+            Func<string, bool> keepLive, Func<string, bool> mergeChild)
         {
-            if (Directory.Exists(from)) Directory.Move(from, to);
-            else File.Move(from, to);
+            RejectLink(liveDir);
+            Directory.CreateDirectory(bakDir);
+            var merged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var livePath in Directory.GetFileSystemEntries(liveDir))
+            {
+                string name = Path.GetFileName(livePath);
+                if (keepLive != null && keepLive(name)) continue;
+                string srcPath = Path.Combine(srcDir, name);
+                string bakPath = Path.Combine(bakDir, name);
+                if (Directory.Exists(livePath) && Directory.Exists(srcPath) && mergeChild != null && mergeChild(name))
+                {
+                    merged.Add(name);
+                    SwapDirectory(srcPath, livePath, bakPath, undo,
+                        child => child.Equals("node_modules", StringComparison.OrdinalIgnoreCase), null);
+                    continue;
+                }
+                RejectLink(livePath);
+                try
+                {
+                    MoveEntry(livePath, bakPath);
+                    string from = bakPath, to = livePath;
+                    undo.Push(() => MoveEntry(from, to));
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    if (!Directory.Exists(livePath) || !Directory.Exists(srcPath)) throw;
+                    merged.Add(name);
+                    SwapDirectory(srcPath, livePath, bakPath, undo, null, null);
+                }
+            }
+            foreach (var srcPath in Directory.GetFileSystemEntries(srcDir))
+            {
+                string name = Path.GetFileName(srcPath);
+                if (merged.Contains(name)) continue;
+                string livePath = Path.Combine(liveDir, name);
+                MoveEntry(srcPath, livePath);
+                string from = livePath, to = srcPath;
+                undo.Push(() => MoveEntry(from, to));
+            }
         }
 
-        // Move existing entries aside on the same volume. Roll back in reverse order on failure.
+        // Move existing entries aside on the same volume while keeping userplugins and
+        // workspace node_modules in place so open handles on those folders never block updates.
         internal static void CommitSource(string source, string root, string hash)
         {
             if (VersionAt(source) == null || !File.Exists(Path.Combine(source, "pnpm-lock.yaml")) ||
@@ -254,41 +355,47 @@ namespace EquicordManager
                     if (new[] { ".git", "node_modules", "dist" }.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
                     string live = Path.Combine(root, name);
                     string saved = Path.Combine(backup, name);
+                    if (name.Equals("src", StringComparison.OrdinalIgnoreCase) && Directory.Exists(live))
+                    {
+                        SwapDirectory(path, live, saved, undo,
+                            child => child.Equals("userplugins", StringComparison.OrdinalIgnoreCase), null);
+                        continue;
+                    }
+                    if (name.Equals("packages", StringComparison.OrdinalIgnoreCase) && Directory.Exists(live))
+                    {
+                        SwapDirectory(path, live, saved, undo, null,
+                            pkg => Directory.Exists(Path.Combine(live, pkg, "node_modules")));
+                        continue;
+                    }
                     if (Directory.Exists(live) || File.Exists(live))
                     {
                         RejectLink(live);
-                        Move(live, saved);
-                        undo.Push(() => Move(saved, live));
+                        try
+                        {
+                            MoveEntry(live, saved);
+                            string from = saved, to = live;
+                            undo.Push(() => MoveEntry(from, to));
+                        }
+                        catch (UnauthorizedAccessException)
+                        {
+                            if (!Directory.Exists(live) || !Directory.Exists(path)) throw;
+                            SwapDirectory(path, live, saved, undo, null, null);
+                            continue;
+                        }
                     }
-                    Move(path, live);
-                    undo.Push(() => Move(live, path));
+                    MoveEntry(path, live);
+                    string movedFrom = live, movedTo = path;
+                    undo.Push(() => MoveEntry(movedFrom, movedTo));
                 }
-                // pnpm places per-workspace links inside packages/*/node_modules as well as at the root.
-                string packages = Path.Combine(backup, "packages");
-                if (Directory.Exists(packages))
-                {
-                    foreach (string package in Directory.GetDirectories(packages))
-                    {
-                        RejectLink(package);
-                        string modules = Path.Combine(package, "node_modules");
-                        string target = Path.Combine(root, "packages", Path.GetFileName(package));
-                        if (!Directory.Exists(modules) || !Directory.Exists(target)) continue;
-                        string live = Path.Combine(target, "node_modules");
-                        Directory.Move(modules, live);
-                        undo.Push(() => Directory.Move(live, modules));
-                    }
-                }
-                if (Directory.Exists(Plugins(backup))) Directory.Move(Plugins(backup), Plugins(root));
-                else Directory.CreateDirectory(Plugins(root));
+                Directory.CreateDirectory(Plugins(root));
             }
             catch
             {
                 while (undo.Count > 0) undo.Pop()();
-                Directory.Delete(backup);
+                TryDeleteDirectory(backup);
                 throw;
             }
-            try { Directory.Delete(backup, true); }
-            catch (UnauthorizedAccessException) { if (Directory.Exists(backup)) Directory.Delete(backup, true); }
+            TryDeleteDirectory(backup);
         }
     }
 }

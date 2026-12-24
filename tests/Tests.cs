@@ -58,10 +58,16 @@ namespace EquicordManager
             string plugin = Path.Combine(tmp,"plugin");
             Write(plugin,"index.tsx","replacement");
             Write(plugin,@"node_modules\ignored.txt");
+            Write(dir,@"Sample\stale.ts","old");
+            File.SetAttributes(Path.Combine(dir,@"Sample\stale.ts"), FileAttributes.ReadOnly);
             Reject<OperationCanceledException>(() => Workspace.Add(root,"Sample",plugin,n => false,CancellationToken.None),"replacement declined");
             Check(File.Exists(Path.Combine(dir,@"Sample\index.ts")), "keep old plugin");
-            Workspace.Add(root,"Sample",plugin,n => true,CancellationToken.None);
-            Check(File.ReadAllText(Path.Combine(dir,@"Sample\index.tsx")) == "replacement","replace existing");
+            string uninstalledName = null;
+            Workspace.Add(root,"Sample",plugin,n => true,CancellationToken.None, n => uninstalledName = n);
+            Check(uninstalledName == "Sample", "full uninstall callback");
+            Check(File.ReadAllText(Path.Combine(dir,@"Sample\index.tsx")) == "replacement","reinstall existing");
+            Check(!File.Exists(Path.Combine(dir,@"Sample\index.ts")) && !File.Exists(Path.Combine(dir,@"Sample\stale.ts")), "old plugin files fully removed");
+            Check(!Directory.GetDirectories(dir).Any(d => Path.GetFileName(d).Contains(".old-")), "no .old leftovers in userplugins");
             Check(!Directory.Exists(Path.Combine(dir,@"Sample\node_modules")), "skip dependency copy");
             Reject<IOException>(() => Workspace.Add(root,"Sample",root,n => true,CancellationToken.None),"recursive import");
             string zip = Path.Combine(tmp,"flat.zip");
@@ -69,8 +75,9 @@ namespace EquicordManager
             var job = new Job(root,CancellationToken.None,delegate {},delegate {});
             job.Import(zip,false,n => true);
             Check(File.Exists(Path.Combine(dir,@"flat\index.tsx")),"flat ZIP");
+            File.SetAttributes(Path.Combine(dir,@"flat\index.tsx"), FileAttributes.ReadOnly);
             Workspace.Remove(root,"flat");
-            Check(!Directory.Exists(Path.Combine(dir,"flat")),"remove selected");
+            Check(!Directory.Exists(Path.Combine(dir,"flat")),"remove selected including read-only");
             string wrap = Path.Combine(tmp,"wrapped");
             Write(wrap,@"example-main\index.ts","plugin");
             zip = Path.Combine(tmp,"wrapped.zip");
@@ -99,12 +106,17 @@ namespace EquicordManager
             Write(root,@"dist\Installer\keep");
             Write(root,@"node_modules\keep");
             Source(stage,"1.16.0");
-            Workspace.CommitSource(stage,root,"abcdef1234");
-            Check(File.Exists(Path.Combine(root,@"src\userplugins\Sample\index.tsx")),"preserved plugins");
+            // Keep an active file handle inside src\userplugins to simulate Explorer/editor locks on src\userplugins.
+            using (File.Open(Path.Combine(root,@"src\userplugins\Sample\index.tsx"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                Workspace.CommitSource(stage,root,"abcdef1234");
+            }
+            Check(File.Exists(Path.Combine(root,@"src\userplugins\Sample\index.tsx")),"preserved plugins with open handle");
             Check(File.Exists(Path.Combine(root,@"packages\types\node_modules\keep")),"workspace dependencies");
             Check(File.Exists(Path.Combine(root,@"node_modules\keep")),"root dependencies");
             Check(File.Exists(Path.Combine(root,@"dist\Installer\keep")),"cached installer");
             Check(!File.Exists(Path.Combine(root,@"src\stale.ts")),"obsolete source");
+            Check(!Directory.GetDirectories(root,".eq-backup-*").Any(),"backup cleaned up");
             Reject<InvalidDataException>(() => Workspace.CommitSource(stage,root,"bad"),"malformed source");
             Check(Workspace.VersionAt(root) == "1.16.0","old source after failure");
             Source(stage,"2.0.0");
@@ -198,14 +210,19 @@ namespace EquicordManager
             Reject<IOException>(() => PluginBatch.Scan(root,dest),"source is destination");
             var job = new Job(root,CancellationToken.None,delegate {},delegate {});
             string summary = job.ImportBatch(choices.Where(c => !c.Existing).ToArray());
-            Check(summary == "2 added, 0 replaced, 0 skipped", "bulk result counts");
+            Check(summary == "2 added, 0 reinstalled, 0 skipped", "bulk result counts");
             Check(File.ReadAllText(Path.Combine(dest,@"alpha\assets\style.css")) == "css", "nested assets");
             Check(!Directory.Exists(Path.Combine(dest,@"alpha\node_modules")), "dependency folders excluded");
             Check(File.ReadAllText(Path.Combine(dest,@"beta\index.ts")) == "original", "default preserves existing");
             Check(!Directory.Exists(Path.Combine(dest,"My plugins")), "collection is never copied as a plugin");
             Check(File.ReadAllText(Path.Combine(source,@"alpha\index.tsx")) == "alpha", "source intact");
-            Check(job.ImportBatch(new[]{choices[1]}) == "0 added, 1 replaced, 0 skipped", "explicit replacement");
-            Check(File.ReadAllText(Path.Combine(dest,@"beta\index.ts")) == "updated", "replacement contents");
+            Write(dest,@"beta\obsolete.ts","stale");
+            var logs = new System.Collections.Generic.List<string>();
+            var logJob = new Job(root,CancellationToken.None,logs.Add,delegate {});
+            Check(logJob.ImportBatch(new[]{choices[1]}) == "0 added, 1 reinstalled, 0 skipped", "explicit reinstall");
+            Check(logs.Contains("Uninstalled beta") && logs.Contains("Added beta"), "logs uninstall then add");
+            Check(File.ReadAllText(Path.Combine(dest,@"beta\index.ts")) == "updated", "reinstalled contents");
+            Check(!File.Exists(Path.Combine(dest,@"beta\obsolete.ts")), "stale file wiped on reinstall");
             Write(dest,@"alpha\index.tsx","local edits");
             Check(job.ImportBatch(new[]{choices[0]}).Contains("1 skipped"), "late collision skipped");
             Check(File.ReadAllText(Path.Combine(dest,@"alpha\index.tsx")) == "local edits","late collision preserved");
@@ -213,9 +230,48 @@ namespace EquicordManager
             Write(source,@"epsilon\index.ts");
             var missing = PluginBatch.Scan(root,source).Where(c => !c.Existing).ToArray();
             File.Delete(Path.Combine(source,@"delta\index.ts"));
-            Check(job.ImportBatch(missing).StartsWith("1 added, 0 replaced, 1 skipped"),"continue on missing source");
+            Check(job.ImportBatch(missing).StartsWith("1 added, 0 reinstalled, 1 skipped"),"continue on missing source");
             var cancelled = new Job(root,new CancellationToken(true),delegate {},delegate {});
             Reject<OperationCanceledException>(() => cancelled.ImportBatch(choices),"cancel collection");
+
+            // Shared helper folders (_kit, query-suffixed CSS, transitive helpers, single-folder & multi-plugin ZIP)
+            string pack = Path.Combine(tmp,"Shared pack");
+            string packRoot = Path.Combine(tmp,"Shared dest");
+            Write(pack,@"caseKit\index.tsx","import { ui } from \"../_kit/ui\";\nimport css from \"../_kit/kit.css?managed\";");
+            Write(pack,@"caseKit\sub\worker.ts","import { job } from \"../../_kit/job\";");
+            Write(pack,@"_kit\ui.tsx","import { helper } from \"../common/helper\";");
+            Write(pack,@"_kit\job.ts","export const job = 1;");
+            Write(pack,@"_kit\kit.css","body {}");
+            Write(pack,@"common\helper.ts","export const helper = 1;");
+            Write(pack,@"docs\readme.txt","ignored");
+            var packChoices = PluginBatch.Scan(packRoot,pack);
+            Check(packChoices.Length == 3, "finds plugin plus _kit and transitive common helper");
+            var caseChoice = packChoices.Single(c => c.Name == "caseKit");
+            var kitChoice = packChoices.Single(c => c.Name == "_kit");
+            var commonChoice = packChoices.Single(c => c.Name == "common");
+            Check(!caseChoice.Shared && kitChoice.Shared && commonChoice.Shared, "distinguishes shared folders");
+            Check(caseChoice.Requires.Contains("_kit") && kitChoice.Requires.Contains("common"), "tracks sibling dependencies");
+            var packJob = new Job(packRoot,CancellationToken.None,delegate {},delegate {});
+            Check(packJob.ImportBatch(packChoices) == "3 added, 0 reinstalled, 0 skipped", "imports plugins and shared helpers");
+            Check(File.Exists(Path.Combine(Workspace.Plugins(packRoot),@"_kit\ui.tsx")), "_kit copied");
+            Check(File.Exists(Path.Combine(Workspace.Plugins(packRoot),@"common\helper.ts")), "transitive helper copied");
+
+            // Single-folder import automatically pulls missing required shared folders
+            string singleRoot = Path.Combine(tmp,"Single dest");
+            var singleJob = new Job(singleRoot,CancellationToken.None,delegate {},delegate {});
+            singleJob.ImportFolder(Path.Combine(pack,"caseKit"), n => true);
+            Check(File.Exists(Path.Combine(Workspace.Plugins(singleRoot),@"caseKit\index.tsx")), "single folder plugin added");
+            Check(File.Exists(Path.Combine(Workspace.Plugins(singleRoot),@"_kit\ui.tsx")), "single folder pulls _kit");
+            Check(File.Exists(Path.Combine(Workspace.Plugins(singleRoot),@"common\helper.ts")), "single folder pulls transitive helper");
+
+            // Multi-plugin ZIP import unpacks individual plugins and shared folders
+            string packZip = Path.Combine(tmp,"pack.zip");
+            ZipFile.CreateFromDirectory(pack, packZip);
+            string zipRoot = Path.Combine(tmp,"Zip dest");
+            var zipJob = new Job(zipRoot,CancellationToken.None,delegate {},delegate {});
+            zipJob.Import(packZip, false, n => true);
+            Check(File.Exists(Path.Combine(Workspace.Plugins(zipRoot),@"caseKit\index.tsx")), "collection ZIP plugin");
+            Check(File.Exists(Path.Combine(Workspace.Plugins(zipRoot),@"_kit\job.ts")), "collection ZIP _kit");
         }
 
         static void Interface(string root)
@@ -269,6 +325,27 @@ namespace EquicordManager
                     buttons.Single(b => b.Text == "Import selected").PerformClick();
                     Check(((PluginChoice[])dialog.Tag).Length == 5,"confirm selected subset");
                 }
+                string sharedCollection = Path.Combine(Path.GetDirectoryName(root),"SharedPreview");
+                Write(sharedCollection,@"caseKit\index.tsx","import { ui } from \"../_kit/ui\";");
+                Write(sharedCollection,@"_kit\ui.tsx","export const ui = 1;");
+                using (var dialog = window.CreateBulkDialog(sharedCollection))
+                {
+                    dialog.StartPosition = FormStartPosition.Manual;
+                    dialog.Location = new Point(-20000,-20000);
+                    dialog.Show();
+                    Application.DoEvents();
+                    var rows = dialog.Controls.OfType<ListView>().Single();
+                    var buttons = dialog.Controls.OfType<Button>();
+                    Check(rows.Items.Count == 2 && rows.CheckedItems.Count == 2, "preview includes _kit");
+                    buttons.Single(b => b.Text == "None").PerformClick();
+                    Check(rows.CheckedItems.Count == 0, "cleared shared preview");
+                    rows.Items.Cast<ListViewItem>().Single(r => r.Text == "caseKit").Checked = true;
+                    Check(rows.Items.Cast<ListViewItem>().Single(r => r.Text == "_kit").Checked, "checking plugin auto-selects required _kit");
+                }
+                Write(Workspace.Plugins(root),@"_kit\ui.tsx","export const ui = 1;");
+                window.RefreshState();
+                var kitRow = list.Items.Cast<ListViewItem>().Single(i => i.Text == "_kit");
+                Check(kitRow.SubItems[1].Text == "Shared library", "main list marks _kit as shared library");
                 using (var bitmap = new Bitmap(window.Width,window.Height))
                 {
                     window.DrawToBitmap(bitmap,new Rectangle(Point.Empty,bitmap.Size));
