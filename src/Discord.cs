@@ -56,11 +56,14 @@ namespace EquicordManager
                 {
                     if (!process.MainModule.FileName.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)) continue;
                     running = true;
-                    if (!process.CloseMainWindow() || !process.WaitForExit(2500)) process.Kill();
+                    if (!process.CloseMainWindow() || !process.WaitForExit(2500))
+                    {
+                        if (!process.HasExited) process.Kill();
+                    }
                     if (!process.WaitForExit(4000)) throw new IOException("Close " + Name + " and try again.");
                 }
-                catch (InvalidOperationException) { if (!process.HasExited) throw; }
-                catch (System.ComponentModel.Win32Exception) { if (!process.HasExited) throw; }
+                catch (InvalidOperationException) { if (!process.WaitForExit(1500)) throw; }
+                catch (System.ComponentModel.Win32Exception) { if (!process.WaitForExit(1500)) throw; }
             }
             return running;
         }
@@ -94,7 +97,7 @@ namespace EquicordManager
             progress("Checking Equilotl release", -1);
             string json = Text("https://api.github.com/repos/Equicord/Equilotl/releases/latest");
             var release = new JavaScriptSerializer().Deserialize<Release>(json);
-            Asset item = release.assets.FirstOrDefault(a => a.name == name);
+            Asset item = release != null && release.assets != null ? release.assets.FirstOrDefault(a => a.name == name) : null;
             if (item == null || !item.browser_download_url.StartsWith("https://github.com/Equicord/Equilotl/releases/download/", StringComparison.OrdinalIgnoreCase))
                 throw new IOException("The Windows installer is missing from the current Equilotl release.");
             using (var temp = new Scratch(dir))

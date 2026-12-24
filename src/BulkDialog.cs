@@ -40,7 +40,7 @@ namespace EquicordManager
             var preview = Place(dialog,new ListView { View = View.Details, HeaderStyle = ColumnHeaderStyle.None,
                 CheckBoxes = true, MultiSelect = false, FullRowSelect = true, HideSelection = false,
                 BackColor = PanelColor, ForeColor = Color.White, BorderStyle = BorderStyle.None,
-                Font = new Font("Segoe UI",10) },20,164,558,212);
+                Font = new Font("Segoe UI",10), ShowItemToolTips = true },20,164,558,212);
             preview.Columns.Add("Plugin");
             preview.Columns.Add("Status");
             var info = Caption(dialog,"",20,164,558,212,10,Soft);
@@ -161,8 +161,9 @@ namespace EquicordManager
             var scanButton = ActionButton(dialog,"Scan",503,77,75,32,scan);
             dialog.AcceptButton = scanButton;
             ActionButton(dialog,"Browse...",401,77,94,32,() => {
+                string currentPath = input.Text.Trim().Trim('"');
                 using (var picker = new FolderBrowserDialog { Description = "Select the folder containing your plugin folders",
-                    ShowNewFolderButton = false, SelectedPath = Directory.Exists(input.Text) ? input.Text :
+                    ShowNewFolderButton = false, SelectedPath = Directory.Exists(currentPath) ? currentPath :
                     Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) })
                 {
                     if (picker.ShowDialog(dialog) != DialogResult.OK) return;

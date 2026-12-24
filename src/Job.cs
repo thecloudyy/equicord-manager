@@ -33,7 +33,7 @@ namespace EquicordManager
         {
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.Timeout = request.ReadWriteTimeout = 30000;
-            request.UserAgent = "EquicordManager/2.1.2";
+            request.UserAgent = "EquicordManager/" + Program.AppVersion;
             request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
             return request;
         }
@@ -277,12 +277,18 @@ namespace EquicordManager
         internal static string Lts(string json, string arch)
         {
             var versions = new JavaScriptSerializer().Deserialize<List<Dictionary<string, object>>>(json);
-            foreach (var item in versions)
+            if (versions != null)
             {
-                string tag = (string)item["version"];
-                if (!(item["lts"] is string) || !Regex.IsMatch(tag, @"^v[0-9]+\.[0-9]+\.[0-9]+$")) continue;
-                if (new Version(tag.Substring(1)).Major >= 22 &&
-                    ((System.Collections.IEnumerable)item["files"]).Cast<object>().Contains("win-" + arch + "-zip")) return tag;
+                foreach (var item in versions)
+                {
+                    object rawVersion, rawLts, rawFiles;
+                    if (item == null || !item.TryGetValue("version", out rawVersion) ||
+                        !item.TryGetValue("lts", out rawLts) || !item.TryGetValue("files", out rawFiles)) continue;
+                    string tag = rawVersion as string;
+                    var files = rawFiles as System.Collections.IEnumerable;
+                    if (tag == null || !(rawLts is string) || files == null || !Regex.IsMatch(tag, @"^v[0-9]+\.[0-9]+\.[0-9]+$")) continue;
+                    if (new Version(tag.Substring(1)).Major >= 22 && files.Cast<object>().Contains("win-" + arch + "-zip")) return tag;
+                }
             }
             throw new InvalidOperationException("No compatible Node.js LTS download found. Install Node.js 22 or later.");
         }
@@ -332,7 +338,8 @@ namespace EquicordManager
             string npm = Path.Combine(Path.GetDirectoryName(node), @"node_modules\npm\bin\npm-cli.js");
             if (!File.Exists(npm)) throw new IOException("npm is missing. Install Node.js LTS with npm.");
             string manager = Workspace.Field(File.ReadAllText(Path.Combine(root, "package.json")), "packageManager") ?? "";
-            string spec = Regex.IsMatch(manager, @"^pnpm@\d+\.\d+\.\d+$") ? manager : "pnpm";
+            var pm = Regex.Match(manager, @"^(pnpm@\d+\.\d+\.\d+)(?:\+|$)");
+            string spec = pm.Success ? pm.Groups[1].Value : "pnpm";
             Directory.CreateDirectory(prefix);
             if (!Run(Command(node, "\"" + npm + "\" install -g --prefix \"" + prefix + "\" " + spec,
                     prefix), "Installing portable pnpm")) throw new IOException("pnpm installation failed.");

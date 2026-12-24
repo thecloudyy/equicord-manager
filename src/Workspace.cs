@@ -100,7 +100,9 @@ namespace EquicordManager
             {
                 foreach (string path in Directory.EnumerateFileSystemEntries(root))
                 {
-                    string allowed = Path.GetFileName(path) == "src" ? "userplugins" : Path.GetFileName(path) == "dist" ? "Installer" : null;
+                    string entryName = Path.GetFileName(path);
+                    if (Directory.Exists(path) && Regex.IsMatch(entryName, @"^\.eq-(?:backup-)?[0-9a-f]{32}$")) continue;
+                    string allowed = entryName == "src" ? "userplugins" : entryName == "dist" ? "Installer" : null;
                     if (allowed == null || !Directory.Exists(path) ||
                         Directory.EnumerateFileSystemEntries(path).Any(p => Path.GetFileName(p) != allowed))
                         throw new IOException("Choose an empty folder or an existing Equicord installation.");
@@ -344,6 +346,8 @@ namespace EquicordManager
             if (VersionAt(source) == null || !File.Exists(Path.Combine(source, "pnpm-lock.yaml")) ||
                 !Directory.Exists(Path.Combine(source, "src"))) throw new InvalidDataException("Unexpected Equicord archive.");
             if (Directory.Exists(Plugins(source))) throw new InvalidDataException("Unexpected bundled user plugins.");
+            foreach (string stale in Directory.GetDirectories(root, ".eq-backup-*"))
+                if (Regex.IsMatch(Path.GetFileName(stale), @"^\.eq-backup-[0-9a-f]{32}$")) TryDeleteDirectory(stale);
             File.WriteAllText(Path.Combine(source, ".equicord_hash"), hash);
             string backup = Directory.CreateDirectory(Path.Combine(root, ".eq-backup-" + Guid.NewGuid().ToString("N"))).FullName;
             var undo = new Stack<Action>();

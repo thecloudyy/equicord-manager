@@ -63,7 +63,7 @@ namespace EquicordManager
             AutoScaleDimensions = new SizeF(96,96);
             AutoScaleMode = AutoScaleMode.Dpi;
             DoubleBuffered = true;
-            Text = "Equicord Manager";
+            Text = "Equicord Manager v" + Program.AppVersion;
             ClientSize = new Size(748, 614);
             StartPosition = FormStartPosition.CenterScreen;
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -75,8 +75,8 @@ namespace EquicordManager
             MaximizeBox = false;
 
             Place(this, new PictureBox { Image = Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom }, 21,16,40,40);
-            Caption(this, Text, 70,10,303,36,16,Color.White,true);
-            version = Caption(this, "", 71,42,380,20,9,Soft);
+            Caption(this, "Equicord Manager", 70,10,303,36,16,Color.White,true);
+            version = Caption(this, "", 71,42,395,20,9,Soft);
             badge = Caption(this, "", 476,18,250,36,10,Green,true);
             badge.TextAlign = ContentAlignment.MiddleRight;
 
@@ -119,7 +119,7 @@ namespace EquicordManager
             list.Columns.Add("Entry point");
             list.SizeChanged += delegate { SizeColumns(); };
             list.SelectedIndexChanged += delegate { Selection(); };
-            list.DoubleClick += delegate { if (Selected != null) Explore(Path.Combine(PluginDir, Selected)); };
+            list.DoubleClick += delegate { OpenSelected(); };
             empty = Caption(plugins,"",16,54,672,101,10,Soft);
             empty.TextAlign = ContentAlignment.MiddleCenter;
             empty.BackColor = Canvas;
@@ -127,7 +127,7 @@ namespace EquicordManager
             ActionButton(plugins,"Open plugins folder",16,167,169,31,() => { Workspace.CheckRoot(prefs.eq_dir); Explore(PluginDir); });
             ActionButton(plugins,"New plugin",193,167,116,31,CreatePlugin);
             ActionButton(plugins,"Bulk add",317,167,95,31,() => BulkAdd(null)).BackColor = Accent;
-            open = ActionButton(plugins,"Open selected",420,167,146,31,() => Explore(Path.Combine(PluginDir, Selected)));
+            open = ActionButton(plugins,"Open selected",420,167,146,31,OpenSelected);
             remove = ActionButton(plugins,"Remove",574,167,114,31,Remove);
             remove.ForeColor = undo.ForeColor;
 
@@ -191,7 +191,8 @@ namespace EquicordManager
             string local = Workspace.VersionAt(prefs.eq_dir);
             bool newer = Workspace.Newer(remote, local);
             bool built = File.Exists(Path.Combine(prefs.eq_dir,@"dist\desktop\patcher.js"));
-            version.Text = local != null ? "Equicord  " + local : remote == null ? "Discord desktop" : "Latest Equicord  " + remote;
+            string prefix = "Manager v" + Program.AppVersion + "  \u00B7  ";
+            version.Text = prefix + (local != null ? "Equicord " + local : remote == null ? "Discord desktop" : "Latest Equicord " + remote);
             badge.Text = newer ? "Update available   " + remote : local == null ? "Not downloaded" : built ? "Built" : "Ready to build";
             badge.ForeColor = newer || local == null ? Amber : Green;
             update.Text = local == null ? "Download Equicord" : "Update from GitHub";
@@ -238,6 +239,7 @@ namespace EquicordManager
 
         void Log(string line)
         {
+            if (IsDisposed || !IsHandleCreated) return;
             if (InvokeRequired) { BeginInvoke(new Action<string>(Log), line); return; }
             if (output.TextLength > 65536) output.Text = output.Text.Substring(output.TextLength - 32768);
             output.AppendText(line + Environment.NewLine);
@@ -245,11 +247,14 @@ namespace EquicordManager
 
         void Report(string text, int value)
         {
-            BeginInvoke(new Action(() => {
+            if (IsDisposed || !IsHandleCreated) return;
+            Action apply = () => {
+                if (IsDisposed) return;
                 status.Text = text;
                 progress.Style = value < 0 ? ProgressBarStyle.Marquee : ProgressBarStyle.Continuous;
-                if (value >= 0) progress.Value = value;
-            }));
+                if (value >= 0) progress.Value = Math.Max(0, Math.Min(100, value));
+            };
+            if (InvokeRequired) BeginInvoke(apply); else apply();
         }
 
         void Error(string message)
@@ -304,6 +309,15 @@ namespace EquicordManager
         {
             if (Workspace.VersionAt(prefs.eq_dir) != null && !Confirm("Replace Equicord source files with the latest GitHub version? Your user plugins stay in place. Other local source changes may be lost.")) return;
             Run(job => job.Build(true,false),"Source and dependencies ready");
+        }
+
+        void OpenSelected()
+        {
+            string name = Selected;
+            if (name == null) return;
+            string path = Path.Combine(PluginDir, name);
+            if (!Directory.Exists(path)) { RefreshState(); throw new IOException("Plugin folder '" + name + "' no longer exists."); }
+            Explore(path);
         }
 
         static void Explore(string folder)

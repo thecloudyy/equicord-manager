@@ -6,13 +6,21 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Equicord Manager")]
 [assembly: AssemblyProduct("Equicord Manager")]
-[assembly: AssemblyVersion("2.1.2.0")]
-[assembly: AssemblyFileVersion("2.1.2.0")]
+[assembly: AssemblyVersion("2.1.3.0")]
+[assembly: AssemblyFileVersion("2.1.3.0")]
 
 namespace EquicordManager
 {
     static class Program
     {
+        internal static readonly string AppVersion = FormatVersion();
+
+        static string FormatVersion()
+        {
+            var v = typeof(Program).Assembly.GetName().Version;
+            return v.Major + "." + v.Minor + "." + v.Build;
+        }
+
         [STAThread]
         static void Main()
         {

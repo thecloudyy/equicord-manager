@@ -124,6 +124,10 @@ namespace EquicordManager
             Reject<IOException>(() => Workspace.CommitSource(stage,root,"badhash"),"interrupted replacement");
             Check(Workspace.VersionAt(root) == "1.16.0" && File.Exists(Path.Combine(root,@"src\userplugins\Sample\index.tsx")),"rollback");
             Reject<IOException>(() => Workspace.CheckRoot(tmp),"unrelated existing directory");
+            string interrupted = Path.Combine(tmp, "Interrupted");
+            Directory.CreateDirectory(Path.Combine(interrupted, ".eq-0123456789abcdef0123456789abcdef"));
+            Workspace.CheckRoot(interrupted);
+            Check(true, "allows leftover scratch folder on retry");
         }
 
         static void Tools(string root, string tmp)
@@ -142,8 +146,8 @@ namespace EquicordManager
             Check(Discord.Find(tmp,"stable").Arguments == "--processStart Discord.exe","launcher arguments");
             Check(Discord.Find(tmp,"ptb").Name == "DiscordPTB", "specific branch");
             Reject<IOException>(() => Discord.Find(tmp,"canary"),"missing channel");
-            string versions = "[{\"version\":\"v28.0.0\",\"lts\":false},{\"version\":\"v24.4.1\",\"lts\":\"LTS\",\"files\":[\"win-x64-zip\"]}]";
-            Check(Job.Lts(versions,"x64") == "v24.4.1","portable LTS");
+            string versions = "[{\"version\":\"v28.0.0\"},{\"version\":\"v24.4.1\",\"lts\":\"LTS\",\"files\":[\"win-x64-zip\"]}]";
+            Check(Job.Lts(versions,"x64") == "v24.4.1","portable LTS with partial entries");
             Reject<InvalidOperationException>(() => Job.Lts(versions,"arm64"),"unsupported architecture");
             var job = new Job(root,CancellationToken.None,delegate {},delegate {});
             var command = job.Command("tool.exe","-install -branch stable",root,true);
@@ -286,6 +290,8 @@ namespace EquicordManager
                 window.ShowInTaskbar = false;
                 window.Show();
                 Application.DoEvents();
+                Check(window.Text.Contains("v" + Program.AppVersion), "window title shows app version");
+                Check(window.Controls.OfType<Label>().Any(l => l.Text.Contains("Manager v" + Program.AppVersion)), "header shows app version");
                 var controls = window.Controls.OfType<Panel>().SelectMany(p => p.Controls.Cast<Control>()).ToArray();
                 var list = controls.OfType<ListView>().Single();
                 Check(list.Items.Count == 2,"plugin count");
