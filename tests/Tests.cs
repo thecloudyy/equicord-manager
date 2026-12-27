@@ -70,6 +70,16 @@ namespace EquicordManager
             Check(!Directory.GetDirectories(dir).Any(d => Path.GetFileName(d).Contains(".old-")), "no .old leftovers in userplugins");
             Check(!Directory.Exists(Path.Combine(dir,@"Sample\node_modules")), "skip dependency copy");
             Reject<IOException>(() => Workspace.Add(root,"Sample",root,n => true,CancellationToken.None),"recursive import");
+            // A copy that cannot be moved into place must leave the installed plugin as it was.
+            string blocked = Path.Combine(dir,"Blocked");
+            Write(blocked,"index.ts","installed");
+            var stop = new CancellationTokenSource();
+            Reject<OperationCanceledException>(() => Workspace.Add(root,"Blocked",plugin,n => { stop.Cancel(); return true; },stop.Token),"cancelled reinstall");
+            Check(File.ReadAllText(Path.Combine(blocked,"index.ts")) == "installed","cancelled reinstall keeps the plugin");
+            using (File.Open(Path.Combine(blocked,"index.ts"),FileMode.Open,FileAccess.Read,FileShare.Read))
+                Reject<IOException>(() => Workspace.Add(root,"Blocked",plugin,n => true,CancellationToken.None),"locked reinstall");
+            Check(File.ReadAllText(Path.Combine(blocked,"index.ts")) == "installed","locked reinstall keeps the plugin");
+            Workspace.Remove(root,"Blocked");
             string zip = Path.Combine(tmp,"flat.zip");
             ZipFile.CreateFromDirectory(plugin,zip);
             var job = new Job(root,CancellationToken.None,delegate {},delegate {});
@@ -135,6 +145,8 @@ namespace EquicordManager
             string path = Write(tmp,"config.json","{\"eq_dir\":\"C:\\\\ProgramData\\\\Equicord\",\"branch\":\"canary\"}");
             var cfg = Settings.Load(path);
             Check(cfg.eq_dir == @"C:\ProgramData\Equicord" && cfg.branch == "canary","original config");
+            string damaged = Write(tmp,"damaged.json","{\"eq_dir\":\"C:\\\\bad|path\",\"branch\":\"ptb\"}");
+            Check(Settings.Load(damaged).branch == "ptb" && !Settings.Load(damaged).eq_dir.Contains("|"),"damaged folder setting");
             cfg.eq_dir = root;
             cfg.Save(path);
             Check(Settings.Load(path).eq_dir == root,"save settings");

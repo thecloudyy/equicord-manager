@@ -16,9 +16,9 @@ To upgrade, close the manager and replace the EXE. Your saved folder and channel
 
 ## What changed in v2
 
-| | v1.0.0 | v2.1.3 |
+| | v1.0.0 | v2.1.4 |
 | --- | ---: | ---: |
-| Manager download | 33,020,976 bytes | 86,528 bytes (84.5 KiB) |
+| Manager download | 33,020,976 bytes | 87,040 bytes (85.0 KiB) |
 | Runtime | Bundled Python and Tk | Shared .NET Framework |
 | Source updates | Copy plugins out and back | Update in place with rollback |
 | Dependency installs | Reinstall on source updates | Reuse dependencies when the lockfile matches |
@@ -36,7 +36,7 @@ The **manager download is 99.74% smaller**. Equicord, its dependencies, Node.js,
 | Restart Discord | Restarts the chosen channel without rebuilding. |
 | Cancel | Stops the current download or build process. Finish any file replacement already in progress before retrying. |
 
-**Tools.** The manager looks for Node.js 22+ and pnpm. Missing tools go under `%LOCALAPPDATA%\EquicordManager\nodejs` without changing your system PATH. It checks the portable Node.js archive against the upstream SHA-256 list and Equilotl against the GitHub release digest.
+**Tools.** The manager looks for Node.js 22+ and pnpm. Missing tools go under `%LOCALAPPDATA%\EquicordManager\nodejs` without changing your system PATH. It checks the portable Node.js archive against the upstream SHA-256 list and Equilotl against the GitHub release digest. A newer Equilotl is picked up automatically, and the verified copy is reused when GitHub cannot be reached.
 
 ## User plugins
 
@@ -44,7 +44,7 @@ The **manager download is 99.74% smaller**. Equicord, its dependencies, Node.js,
 
 1. Click **Bulk add** in the User plugins panel. Paste a parent folder path and click **Scan**, or choose **Browse**.
 2. Review the immediate subfolders containing `index.ts` or `index.tsx` along with any shared helper folders (such as `_kit`) they import. New items are checked automatically, and selecting a plugin also selects any shared helper folders it imports. **New only** restores the new-item selection. **Select all** also checks already installed folders.
-3. Click **Import selected**. Reinstalling existing folders requires one confirmation. Each existing folder is fully uninstalled before the new copy is added, keeping the originals intact and reporting any skipped items in the log.
+3. Click **Import selected**. Reinstalling existing folders requires one confirmation. Each existing folder is replaced only once its new copy is ready, so a cancelled or blocked import leaves the installed plugin in place. Skipped items are reported in the log.
 4. When ready, use **Build & Apply to Discord** to load the changes. Importing alone leaves Discord running.
 
 ### Import a single plugin

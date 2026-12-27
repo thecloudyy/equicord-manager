@@ -93,12 +93,22 @@ namespace EquicordManager
             string dir = Directory.CreateDirectory(Path.Combine(root, @"dist\Installer")).FullName;
             string exe = Path.Combine(dir, name);
             string stamp = exe + ".sha256";
-            if (File.Exists(exe) && File.Exists(stamp) && File.ReadAllText(stamp) == Digest(exe)) return exe;
+            string cached = File.Exists(exe) && File.Exists(stamp) ? Digest(exe) : null;
+            if (cached != null && File.ReadAllText(stamp) != cached) cached = null;
             progress("Checking Equilotl release", -1);
-            string json = Text("https://api.github.com/repos/Equicord/Equilotl/releases/latest");
+            string json;
+            try { json = Text("https://api.github.com/repos/Equicord/Equilotl/releases/latest"); }
+            catch (WebException)
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (cached == null) throw;
+                log("Could not check for a newer Equilotl. Using the verified copy already downloaded.");
+                return exe;
+            }
             var release = new JavaScriptSerializer().Deserialize<Release>(json);
-            Asset item = release != null && release.assets != null ? release.assets.FirstOrDefault(a => a.name == name) : null;
-            if (item == null || !item.browser_download_url.StartsWith("https://github.com/Equicord/Equilotl/releases/download/", StringComparison.OrdinalIgnoreCase))
+            Asset item = release != null && release.assets != null ? release.assets.FirstOrDefault(a => a != null && a.name == name) : null;
+            if (cached != null && item != null && item.digest == "sha256:" + cached) return exe;
+            if (item == null || item.browser_download_url == null || !item.browser_download_url.StartsWith("https://github.com/Equicord/Equilotl/releases/download/", StringComparison.OrdinalIgnoreCase))
                 throw new IOException("The Windows installer is missing from the current Equilotl release.");
             using (var temp = new Scratch(dir))
             {

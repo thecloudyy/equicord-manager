@@ -27,7 +27,10 @@ namespace EquicordManager
             catch (Exception) { }
             if (value == null) value = new Settings();
             if (!Branches.Contains(value.branch)) value.branch = "auto";
-            if (String.IsNullOrWhiteSpace(value.eq_dir) || !Path.IsPathRooted(value.eq_dir))
+            bool usable = false;
+            try { usable = !String.IsNullOrWhiteSpace(value.eq_dir) && Path.IsPathRooted(value.eq_dir); }
+            catch (ArgumentException) { } // Invalid characters in a damaged config must not block startup.
+            if (!usable)
             {
                 var choices = new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Equicord"),
                     Default, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Equicord") };
@@ -271,19 +274,25 @@ namespace EquicordManager
                 }
                 else CopyPlugin(source, stage, cancel);
                 cancel.ThrowIfCancellationRequested();
-                if (Directory.Exists(target))
+                string removed = Path.Combine(scratch.Folder, "removed");
+                bool replaced = Directory.Exists(target);
+                if (replaced)
                 {
                     RejectLink(target);
-                    string removed = Path.Combine(scratch.Folder, "removed");
                     try { MoveEntry(target, removed); }
                     catch (UnauthorizedAccessException)
                     {
                         throw new IOException("Cannot uninstall '" + name + "' because a file or folder inside it is open in another app.");
                     }
-                    DeleteDirectory(removed);
-                    if (uninstalled != null) uninstalled(name);
                 }
-                MoveEntry(stage, target);
+                // The old copy is deleted with the scratch folder, once the new one is in place.
+                try { MoveEntry(stage, target); }
+                catch
+                {
+                    if (replaced && !Directory.Exists(target)) MoveEntry(removed, target);
+                    throw;
+                }
+                if (replaced && uninstalled != null) uninstalled(name);
             }
         }
 
